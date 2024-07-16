@@ -141,7 +141,7 @@ Some of the configuration files provided does not contain any user specific data
 | pjproject.conf   | Common pjproject options                                     |
 | rtp.conf         | RTP configuration including port range                       |
 
-The configuration files mentioned above are perhaps not the ones that require the most attention. The configuration files defining key aspects of the Asterisk server — like for instance, the call flow and SIP trunk and phone details — is the concern of the add-on [PrivateDial Lite](#privatedial). Please refer to its separate [documentation](src/privatedial/doc/privatedial.md) for details.
+The configuration files mentioned above are perhaps not the ones that require the most attention. The configuration files defining key aspects of the Asterisk server — like for instance, the call flow and SIP trunk and phone details — is the concern of the add-on PrivateDial Lite. Please refer to its separate [documentation](https://github.com/chris01b/GPT-4o-oIP/blob/master/src/asterisk-configs/privatedial/doc/privatedial.md) for details.
 
 ## Persistent storage
 
@@ -280,7 +280,7 @@ Note, if the target certificate Common Name (CN) or Subject Alternate Name (SAN)
 
 ### Security - Intrusion prevention
 
-Attempts by attackers to crack SIP passwords and hijack SIP accounts are very common. Most likely the server will have to fend off thousands of attempts every day. here we mention three means to improve intrusion prevention; obscurity by using non-standard ports, SIP passwords strength, and [AutoBan](src/autoban); an Intrusion Detection and Prevention System.
+Attempts by attackers to crack SIP passwords and hijack SIP accounts are very common. Most likely the server will have to fend off thousands of attempts every day. here we mention three means to improve intrusion prevention; obscurity by using non-standard ports, SIP passwords strength, and [AutoBan](https://github.com/chris01b/GPT-4o-oIP/tree/master/src/asterisk-configs/autoban); an Intrusion Detection and Prevention System.
 
 #### Obscurity by using non-standard ports
 
@@ -336,4 +336,50 @@ To disable audio, type:
 
 ```bash
 make sound_disable
+```
+
+# Asterisk Add-ons
+
+The `chris01b/asterisk` repository contains add-ons that utilizes and extends the already impressive capabilities of Asterisk.
+
+## [PrivateDial](https://github.com/chris01b/GPT-4o-oIP/tree/master/src/asterisk-configs/privatedial)
+
+PrivateDial is a suite of [Asterisk configuration files](https://wiki.asterisk.org/wiki/display/AST/Asterisk+Configuration+Files). This configuration is tailored to residential use cases, supporting the capabilities of mobile smart phones, that is, voice, video, and voice mail delivered by email.
+
+It uses the [PJSIP](https://www.pjsip.org/) [channel driver](https://wiki.asterisk.org/wiki/display/AST/Configuring+res_pjsip) and therefore natively support simultaneous connection of several soft-phones to each user account/endpoint.
+
+The underlying design idea is to separate the dial plan functionality from the user data. To achieve this all user specific data has been pushed out from the main `extensions.conf` file.
+
+## [AutoBan](https://github.com/chris01b/GPT-4o-oIP/tree/master/src/asterisk-configs/autoban)
+
+AutoBan is an intrusion detection and prevention system which is built-in the `chris01b/asterisk` image. The intrusion detection is achieved by Asterisk itself. Asterisk generates security events which AutoBan listens to on the AMI interface. 
+
+When security events occurs AutoBan start to monitor the source IP address. Should repeated security events occur intrusion prevention is activated. Intrusion prevention is achieved by AutoBan asking the Linux kernel firewall [nftables](https://netfilter.org/projects/nftables/) to drop packages from offending source IP addresses.
+
+# Astrisk Implementation
+
+Here some implementation details are presented.
+
+## Container init scheme
+
+The Asterisk container uses [runit](http://smarden.org/runit/), providing an init scheme and service supervision, allowing multiple services to be started.
+
+When the container is started, execution is handed over to the script [`docker-entrypoint.sh`](https://github.com/chris01b/GPT-4o-oIP/blob/master/src/asterisk-configs/docker/bin/docker-entrypoint.sh). It has 4 stages; 0) *register* the SIGTERM [signal (IPC)](https://en.wikipedia.org/wiki/Signal_(IPC)) handler, which is programmed to run all exit scripts in `DOCKER_EXIT_DIR=/etc/docker/exit.d` and terminate all services, 1) *run* all entry scripts in `DOCKER_ENTRY_DIR=/etc/docker/entry.d`, 2) *start* services registered in `/etc/service/`, 3) *wait* forever, allowing the signal handler to catch the SIGTERM and run the exit scripts and terminate all services.
+
+The entry scripts are responsible for tasks like, seeding configurations, register services and reading state files. These scripts are run before the services are started.
+
+There is also exit script that take care of tasks like, writing state files. These scripts are run when docker sends the SIGTERM signal to the main process in the container. Both `docker stop` and `docker kill --signal=TERM` sends SIGTERM.
+
+## Build assembly
+
+The entry and exit scripts, discussed above, as well as other utility scrips are copied to the image during the build phase. The source file tree was designed to facilitate simple scanning, using wild-card matching, of source-module directories for files that should be copied to image. Directory names indicate its file types so they can be copied to the correct locations. The code snippet in the `Dockerfile` which achieves this is show below.
+
+```dockerfile
+COPY	../src/asterisk-configs/*/bin $DOCKER_BIN_DIR/
+COPY	../src/asterisk-configs/*/entry.d $DOCKER_ENTRY_DIR/
+COPY	../src/asterisk-configs/*/exit.d $DOCKER_EXIT_DIR/
+COPY	../src/asterisk-configs/*/php $DOCKER_PHP_DIR/
+COPY	../src/sub/*/php $DOCKER_PHP_DIR/
+COPY	../src/asterisk-configs/*/config $DOCKER_SEED_CONF_DIR/
+COPY	../src/asterisk-configs/*/nft $DOCKER_SEED_NFT_DIR/
 ```
