@@ -1,5 +1,3 @@
-# Configuration
+# AI Bridge
 
-## AI Bridge
-
-## Asterisk
+# Asterisk
